@@ -23,6 +23,11 @@ What Scenaria does not do, does not detect or does not protect against — writt
 - File-system facts (upper/lower case, execute bit, symlinks) are taken as four yes/no values from `.scenaria/shadow.git/config`, read by Scenaria, not by git. An agent that changes them can make a save record wrong file modes or names; it cannot make git run anything.
 - Checked on Linux with git 2.43. macOS and Windows run the same tests in CI; a project path with a line break in its name cannot be mirrored.
 
+## Windows: files held open (0.9.25)
+
+- Windows does not let a file be replaced while another program has it open. Scenaria waits up to five seconds for the other program to let go when it writes its own records (`.scenaria/nodes`, state, config). A program that keeps such a file open longer (a virus scanner, an editor) still makes that save fail with the system's error; the old content stays, nothing half-written is left.
+- This waiting covers Scenaria's records. The files of a "folder of this state" and the dashboard's session key are written without it.
+
 ## Integrity and verdicts (0.9.2)
 
 - The anchor is per machine. A project used from two computers, or from a devcontainer with another home, reports "extended" writes (medium, with the steps named). External anchoring (git remote / signed export) is on the roadmap.

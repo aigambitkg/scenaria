@@ -47,18 +47,51 @@ function sleepSync(ms: number) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** How long `renameOver` keeps trying when the target is held open by someone else (Windows). */
+const RENAME_WAIT_MS = 5000;
+
+/**
+ * Put `tmp` in the place of `file`.
+ *
+ * On Windows a file cannot be replaced while another process has it open, also not for reading: the rename
+ * fails with EPERM, EACCES or EBUSY. A dashboard that reads a step while an agent saves it would make the save
+ * fail. Readers hold a file for a moment only, so the rename is tried again (1 ms, doubling up to 50 ms, at
+ * most `RENAME_WAIT_MS`). After that the error is thrown as it is and the temporary file is removed: nothing
+ * half-written stays behind, the file keeps its old content. Other systems replace an open file at once; other
+ * errors are never retried. (`deps` is for tests.)
+ */
+export function renameOver(tmp: string, file: string, deps: { rename?: (a: string, b: string) => void; platform?: string; waitMs?: number } = {}) {
+  const rename = deps.rename ?? renameSync;
+  if ((deps.platform ?? process.platform) !== "win32") return rename(tmp, file);
+  const end = Date.now() + (deps.waitMs ?? RENAME_WAIT_MS);
+  for (let pause = 1; ; pause = Math.min(pause * 2, 50)) {
+    try {
+      return rename(tmp, file);
+    } catch (e: any) {
+      const held = e?.code === "EPERM" || e?.code === "EACCES" || e?.code === "EBUSY";
+      if (!held || Date.now() >= end) {
+        try {
+          unlinkSync(tmp);
+        } catch {}
+        throw e;
+      }
+      sleepSync(pause);
+    }
+  }
+}
+
 export function writeJsonAtomic(file: string, data: unknown) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
-  renameSync(tmp, file);
+  renameOver(tmp, file);
 }
 
 export function writeTextAtomic(file: string, text: string) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync(tmp, text, "utf8");
-  renameSync(tmp, file);
+  renameOver(tmp, file);
 }
 
 export function readJson<T>(file: string): T {
