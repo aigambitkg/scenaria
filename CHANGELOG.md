@@ -25,6 +25,9 @@ All notable changes to Scenaria. Versions follow `MAJOR.MINOR.PATCH`; before 1.0
   - Tests: every test process gets a home folder of its own on every system (before, some tests wrote into the real home folder on Windows); the tests that planted git hooks and filter drivers never run now also run on Windows, with a control that the plant is real.
   - Not yet tried by hand on a Windows desktop: the installer, the start icon, opening the browser, work with real agents (see `docs/KNOWN-LIMITS.md`).
 
+**Fixed (Windows):**
+- Saving no longer fails when another program reads the same file at that moment (for example the dashboard while an agent saves a step). Windows refuses to replace a file that is open; Scenaria now tries again for up to five seconds (`renameOver` in `core/store.ts`). Before, the save ended with `EPERM`.
+
 **For developers:** `ShadowRepo.controlDir` / `dataDir` / `objectDir` / `readEnv()` replace `gitDir`; `cleanShadowConfig` and the log entry `shadow_config_cleaned` are gone; `Scenaria.snapshotIssue`, `Scenaria.syncRefs()`; tests in `test/execguard.test.mjs`. New limits: [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
 
 ## 0.9.24 — a dashboard without loose ends

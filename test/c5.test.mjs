@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Scenaria } from "../dist/core/index.js";
@@ -363,6 +363,41 @@ test("C5 R1: a reader without the lock never sees a false alarm while another pr
   const res = JSON.parse(plain(r).split("\n").pop());
   assert.ok(Number(plain(w).split("\n").pop()) > 20 && res.reads > 20, `enough overlap: ${w} writes, ${res.reads} reads`);
   assert.equal(res.bad, 0, JSON.stringify(res.ex));
+});
+
+test("writing a file waits for a reader that holds it open (Windows), and never retries other errors", async () => {
+  const { renameOver, writeJsonAtomic } = await import("../dist/core/store.js");
+  const { spawn } = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "rename-over-"));
+  const err = (code) => Object.assign(new Error(code), { code });
+  // the rule itself, on every system
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    let calls = 0;
+    renameOver("a", "b", { platform: "win32", rename: () => { if (++calls < 4) throw err(code); } });
+    assert.equal(calls, 4, `${code} is tried again until it works`);
+  }
+  let calls = 0;
+  assert.throws(() => renameOver("a", "b", { platform: "win32", rename: () => { calls++; throw err("ENOENT"); } }), /ENOENT/);
+  assert.equal(calls, 1, "an error that waiting cannot cure is thrown at once");
+  calls = 0;
+  assert.throws(() => renameOver("a", "b", { platform: "linux", rename: () => { calls++; throw err("EPERM"); } }), /EPERM/);
+  assert.equal(calls, 1, "other systems replace an open file at once: no waiting there");
+  // giving up: the error as it is, and no temporary file left behind
+  const tmp = join(dir, "t.tmp");
+  writeFileSync(tmp, "x");
+  const t0 = Date.now();
+  assert.throws(() => renameOver(tmp, join(dir, "t.json"), { platform: "win32", waitMs: 120, rename: () => { throw err("EPERM"); } }), /EPERM/);
+  assert.ok(Date.now() - t0 >= 100, "it waited before giving up");
+  assert.equal(existsSync(tmp), false);
+  // the real thing: another process holds the file open for a moment while we replace it
+  const file = join(dir, "node.json");
+  writeJsonAtomic(file, { v: 1 });
+  const holder = spawn(process.execPath, ["-e", `const fs=require("fs");const fd=fs.openSync(${JSON.stringify(file)},"r");console.log("open");setTimeout(()=>fs.closeSync(fd),400);`]);
+  await new Promise((res) => holder.stdout.once("data", res));
+  writeJsonAtomic(file, { v: 2 });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { v: 2 });
+  await new Promise((res) => holder.on("exit", res));
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
 });
 
 test("C5 R2: the note of the other language is never taken for the package's note; it is listed as not checked", async () => {
