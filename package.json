@@ -64,7 +64,7 @@
   "author": "Kevin Grundmann <kevin.grundmann@ai-gambit.com> (AI-Gambit)",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.6"
   },
   "devDependencies": {
